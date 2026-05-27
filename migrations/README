@@ -1,0 +1,13 @@
+Async Alembic environment.
+
+Create a new migration:
+    uv run alembic revision --autogenerate -m "message"
+
+Apply:
+    uv run alembic upgrade head
+
+Downgrade one revision:
+    uv run alembic downgrade -1
+
+The database URL is read from app.core.config.get_settings() — no need
+to repeat it in alembic.ini.

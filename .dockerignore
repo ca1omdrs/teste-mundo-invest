@@ -1,0 +1,23 @@
+.git
+.gitignore
+.dockerignore
+Dockerfile
+docker-compose.yml
+docker-compose.dev.yml
+# README.md is needed by pyproject.toml [project].readme
+
+.venv
+.env
+.env.*
+
+__pycache__
+*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+
+tests
+.idea
+.vscode

@@ -1,0 +1,636 @@
+{
+  "info": {
+    "_postman_id": "7a3e0c2b-1f4d-4a9e-8c5b-2d6e1f0a3b4c",
+    "name": "teste-mundo-invest",
+    "description": "Collection de requests do serviço FastAPI do teste técnico Mundo Invest.\n\nCobre os endpoints REST (`/api/v1/health`, `POST /clientes`, `POST /webhooks/pipefy/card-updated`) e o endpoint GraphQL (Strawberry) em `/graphql`, com cenários de sucesso e erro (409, 422, 404).\n\nUse com o environment `teste-mundo-invest — local`. Os clientes são criados pela própria collection — se rodar duas vezes seguidas, resete o banco antes:\n\n```bash\ndocker compose down -v && docker compose up -d\n```",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /api/v1/health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('database ok', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql('ok');",
+                  "  pm.expect(body.database).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health"]
+            },
+            "description": "Checa app + conexão com Postgres."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Clientes (REST)",
+      "item": [
+        {
+          "name": "POST /clientes — happy path (patrimônio < 200k)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('persistiu ClienteOut em status aguardando', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.email).to.eql(pm.environment.get('clienteEmailBaixo'));",
+                  "  pm.expect(body.status).to.eql('Aguardando Análise');",
+                  "  pm.expect(body.prioridade).to.be.null;",
+                  "  pm.expect(body.pipefy_card_id).to.eql('stub-card-id');",
+                  "  pm.environment.set('clienteIdBaixo', body.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": ["{{baseUrl}}"],
+              "path": ["clientes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente_nome\": \"João Silva\",\n  \"cliente_email\": \"{{clienteEmailBaixo}}\",\n  \"tipo_solicitacao\": \"Atualização cadastral\",\n  \"valor_patrimonio\": 50000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cria cliente com patrimônio baixo (espera prioridade_normal no webhook)."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes — happy path (patrimônio >= 200k)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('cliente alto patrimônio persistido', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.email).to.eql(pm.environment.get('clienteEmailAlto'));",
+                  "  pm.expect(Number(body.valor_patrimonio)).to.be.at.least(200000);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": ["{{baseUrl}}"],
+              "path": ["clientes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente_nome\": \"Maria Souza\",\n  \"cliente_email\": \"{{clienteEmailAlto}}\",\n  \"tipo_solicitacao\": \"Atualização cadastral\",\n  \"valor_patrimonio\": 250000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cria cliente com patrimônio alto (espera prioridade_alta no webhook)."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes — 409 e-mail duplicado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código cliente_ja_existe', () => {",
+                  "  pm.expect(pm.response.json().error.code).to.eql('cliente_ja_existe');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": ["{{baseUrl}}"],
+              "path": ["clientes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente_nome\": \"João Silva (duplicado)\",\n  \"cliente_email\": \"{{clienteEmailBaixo}}\",\n  \"tipo_solicitacao\": \"Atualização cadastral\",\n  \"valor_patrimonio\": 75000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Repete o e-mail do happy path → unique constraint dispara AppError mapeado para 409."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /clientes — 422 payload inválido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('detalhes de validação Pydantic', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.detail).to.be.an('array');",
+                  "  pm.expect(body.detail.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/clientes",
+              "host": ["{{baseUrl}}"],
+              "path": ["clientes"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cliente_nome\": \"\",\n  \"cliente_email\": \"nao-e-um-email\",\n  \"tipo_solicitacao\": \"Atualização cadastral\",\n  \"valor_patrimonio\": -10\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Nome vazio, e-mail inválido, valor negativo — três violações Pydantic."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Webhooks Pipefy (REST)",
+      "item": [
+        {
+          "name": "POST /webhooks/pipefy/card-updated — happy path",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('cliente vai para Processado com prioridade_alta', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql('Processado');",
+                  "  pm.expect(body.prioridade).to.eql('prioridade_alta');",
+                  "  pm.expect(body.event_id).to.eql(pm.environment.get('eventIdHappy'));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pipefy/card-updated",
+              "host": ["{{baseUrl}}"],
+              "path": ["webhooks", "pipefy", "card-updated"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{eventIdHappy}}\",\n  \"card_id\": \"{{cardId}}\",\n  \"cliente_email\": \"{{clienteEmailAlto}}\",\n  \"timestamp\": \"2026-05-27T12:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Usa o cliente alto-patrimônio criado antes — espera prioridade_alta."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /webhooks/pipefy/card-updated — 409 evento duplicado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('código evento_duplicado', () => {",
+                  "  pm.expect(pm.response.json().error.code).to.eql('evento_duplicado');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pipefy/card-updated",
+              "host": ["{{baseUrl}}"],
+              "path": ["webhooks", "pipefy", "card-updated"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{eventIdHappy}}\",\n  \"card_id\": \"{{cardId}}\",\n  \"cliente_email\": \"{{clienteEmailAlto}}\",\n  \"timestamp\": \"2026-05-27T12:00:01Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Reenvio do mesmo event_id — bloqueado pelo ledger processed_events."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /webhooks/pipefy/card-updated — 404 cliente não encontrado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('código cliente_nao_encontrado', () => {",
+                  "  pm.expect(pm.response.json().error.code).to.eql('cliente_nao_encontrado');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/webhooks/pipefy/card-updated",
+              "host": ["{{baseUrl}}"],
+              "path": ["webhooks", "pipefy", "card-updated"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_id\": \"{{eventIdNotFound}}\",\n  \"card_id\": \"{{cardId}}\",\n  \"cliente_email\": \"{{clienteEmailInexistente}}\",\n  \"timestamp\": \"2026-05-27T12:00:00Z\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Event_id novo + e-mail que não está no banco — 404, event_id NÃO é gravado (permite retry depois)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "GraphQL",
+      "item": [
+        {
+          "name": "Query: health",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('data.health = ok', () => {",
+                  "  pm.expect(pm.response.json()).to.deep.equal({ data: { health: 'ok' } });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": ["{{baseUrl}}"],
+              "path": ["graphql"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{ health }\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Smoke test do endpoint GraphQL."
+          },
+          "response": []
+        },
+        {
+          "name": "Query: clientePorEmail (encontrado)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('retorna cliente cadastrado via REST', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined;",
+                  "  pm.expect(body.data.clientePorEmail.email).to.eql(pm.environment.get('clienteEmailBaixo'));",
+                  "  pm.expect(body.data.clientePorEmail.status).to.eql('Aguardando Análise');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": ["{{baseUrl}}"],
+              "path": ["graphql"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"query ($email: String!) { clientePorEmail(email: $email) { id nome email tipoSolicitacao valorPatrimonio status prioridade pipefyCardId } }\",\n  \"variables\": { \"email\": \"{{clienteEmailBaixo}}\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Lê via GraphQL o cliente que foi criado pelo POST /clientes happy path."
+          },
+          "response": []
+        },
+        {
+          "name": "Query: clientePorEmail (null)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('clientePorEmail = null', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined;",
+                  "  pm.expect(body.data.clientePorEmail).to.be.null;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": ["{{baseUrl}}"],
+              "path": ["graphql"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"query ($email: String!) { clientePorEmail(email: $email) { id email } }\",\n  \"variables\": { \"email\": \"{{clienteEmailInexistente}}\" }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Query com e-mail inexistente — espera data.clientePorEmail = null (não é erro)."
+          },
+          "response": []
+        },
+        {
+          "name": "Mutation: criarCliente (happy path)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('mutation criou ClienteType', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.errors, JSON.stringify(body.errors)).to.be.undefined;",
+                  "  const c = body.data.criarCliente;",
+                  "  pm.expect(c.email).to.eql(pm.environment.get('clienteEmailGraphql'));",
+                  "  pm.expect(c.status).to.eql('Aguardando Análise');",
+                  "  pm.expect(c.prioridade).to.be.null;",
+                  "  pm.expect(c.pipefyCardId).to.eql('stub-card-id');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": ["{{baseUrl}}"],
+              "path": ["graphql"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"mutation ($dados: ClienteCreateInput!) { criarCliente(dados: $dados) { id nome email tipoSolicitacao valorPatrimonio status prioridade pipefyCardId createdAt } }\",\n  \"variables\": {\n    \"dados\": {\n      \"clienteNome\": \"Bruno GraphQL\",\n      \"clienteEmail\": \"{{clienteEmailGraphql}}\",\n      \"tipoSolicitacao\": \"Atualização cadastral\",\n      \"valorPatrimonio\": \"180000\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Cria cliente via GraphQL. Reusa ClienteService — mesmo boilerplate Pipefy do REST."
+          },
+          "response": []
+        },
+        {
+          "name": "Mutation: criarCliente — 409 e-mail duplicado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200 (GraphQL retorna 200 mesmo com erro de aplicação)', () => pm.response.to.have.status(200));",
+                  "pm.test('errors contém mensagem de cliente_ja_existe', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.errors, 'esperava errors[]').to.be.an('array');",
+                  "  const msg = body.errors[0].message;",
+                  "  pm.expect(msg).to.include('já cadastrado');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": ["{{baseUrl}}"],
+              "path": ["graphql"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"mutation ($dados: ClienteCreateInput!) { criarCliente(dados: $dados) { id email } }\",\n  \"variables\": {\n    \"dados\": {\n      \"clienteNome\": \"Bruno duplicado\",\n      \"clienteEmail\": \"{{clienteEmailGraphql}}\",\n      \"tipoSolicitacao\": \"Atualização cadastral\",\n      \"valorPatrimonio\": \"180000\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Repete o e-mail da mutation anterior — ClienteService levanta AppError, Strawberry serializa em errors[]."
+          },
+          "response": []
+        },
+        {
+          "name": "Query: __schema (introspection)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('schema expõe Query e Mutation', () => {",
+                  "  const body = pm.response.json();",
+                  "  const types = body.data.__schema.types.map(t => t.name);",
+                  "  pm.expect(types).to.include('Query');",
+                  "  pm.expect(types).to.include('Mutation');",
+                  "  pm.expect(types).to.include('Cliente');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/graphql",
+              "host": ["{{baseUrl}}"],
+              "path": ["graphql"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"{ __schema { types { name } } }\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Introspection — útil pra cliente GraphQL gerar tipos."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
