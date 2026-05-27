@@ -1,19 +1,3 @@
-"""Pipefy GraphQL client — BOILERPLATE.
-
-The HTTP layer is stubbed: `create_card` builds the `query` + `variables`
-exactly as they would be sent to the official endpoint
-(`https://api.pipefy.com/graphql`) and returns a simulated payload.
-
-Updates to the card come from Pipefy via the `/webhooks/pipefy/card-updated`
-endpoint, so this client only handles outbound card creation.
-
-TODO (real integration):
-    1. Replace `_simulate` with an `httpx.AsyncClient.post(...)` call carrying
-       `Authorization: Bearer <PIPEFY_TOKEN>`.
-    2. Map the real `field_id` slugs from the target pipe.
-    3. Handle the GraphQL response `errors[]` array.
-"""
-
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -48,8 +32,14 @@ class PipefyClient:
         variables = {
             "pipeId": self.settings.pipe_id,
             "fields": [
-                {"field_id": self.settings.field_cliente_nome, "field_value": cliente_nome},
-                {"field_id": self.settings.field_cliente_email, "field_value": cliente_email},
+                {
+                    "field_id": self.settings.field_cliente_nome,
+                    "field_value": cliente_nome,
+                },
+                {
+                    "field_id": self.settings.field_cliente_email,
+                    "field_value": cliente_email,
+                },
                 {
                     "field_id": self.settings.field_valor_patrimonio,
                     "field_value": str(valor_patrimonio),
